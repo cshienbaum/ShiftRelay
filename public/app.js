@@ -1,0 +1,351 @@
+const screen = document.querySelector('#screen')
+const notice = document.querySelector('#notice')
+let state
+let plans
+let selected = 'maya'
+let busy = false
+let reportFilters = {}
+
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+const person = id => state.volunteers.find(item => item.id === id)
+const shift = id => state.shifts.find(item => item.id === id)
+const roster = id => state.signups.filter(s => s.shiftId === id)
+const filled = id => roster(id).filter(s => s.status !== 'waitlisted').length
+function today() {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(value => String(value).padStart(2, '0')).join('-')
+}
+const dateLabel = date => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'))
+const hours = minutes => (minutes / 60).toLocaleString('en-US', { maximumFractionDigits: 2 })
+const serviceTime = minutes => hours(minutes) + (minutes === 60 ? ' hour' : ' hours')
+const isOpen = item => item.date >= today()
+const option = (value, label, selectedValue) => '<option value="' + esc(value) + '"' + (value === selectedValue ? ' selected' : '') + '>' + esc(label) + '</option>'
+const header = (section, title, description) => '<header class="header"><span class="kicker">' + section + '</span><h1>' + title + '</h1><p class="muted">' + description + '</p></header>'
+const stat = (number, title) => '<article class="stat"><strong>' + esc(number) + '</strong>' + esc(title) + '</article>'
+const button = (label, action, attrs = {}, secondary = false) => '<button type="button" data-action="' + action + '"' +
+  Object.entries(attrs).map(([key, value]) => ' data-' + key + '="' + esc(value) + '"').join('') +
+  (secondary ? ' class="secondary"' : '') + '>' + esc(label) + '</button>'
+const input = (label, name, type = 'text', value = '', required = true) =>
+  '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '"' + (required ? ' required' : '') + '></label>'
+const more = (title, content) => '<details class="card"><summary>' + title + '</summary>' + content + '</details>'
+const shiftTime = item => esc(dateLabel(item.date) + ' · ' + item.start + '–' + item.end)
+const moveList = moves => '<ol>' + moves.map(move => '<li><strong>' + esc(person(move.volunteerId).name) + '</strong> ' +
+  (move.from ? 'moves from ' + esc(shift(move.from).role) + ' to ' : 'joins ') + esc(shift(move.to).role) + '</li>').join('') + '</ol>'
+
+function recoveryCard(item) {
+  const plan = plans[item.id] ?? []
+  if (!isOpen(item) || filled(item.id) >= item.capacity) return ''
+  if (state.offer) return ''
+  if (!plan.length) return '<p class="muted">No eligible replacement found for this opening.</p>'
+  const eventShifts = state.shifts.filter(other => other.event === item.event && other.date === item.date)
+  const before = eventShifts.reduce((sum, other) => sum + filled(other.id), 0)
+  const target = eventShifts.reduce((sum, other) => sum + other.capacity, 0)
+  return '<div class="card highlight"><h3>Recover Coverage</h3><p><strong>Projected event coverage ' + before + '/' + target + ' → ' + (before + 1) + '/' + target +
+    '</strong></p><p>' + (plan.length === 2
+      ? 'A trained volunteer opted in to switch roles, and an available standby can cover the vacated spot.'
+      : 'An eligible standby on this role’s waitlist can fill the opening.') + '</p>' +
+    moveList(plan) + button('Send recovery offers', 'offer', { 'shift-id': item.id }) + '</div>'
+}
+
+function shiftCard(item) {
+  const count = filled(item.id)
+  const rows = roster(item.id).map(entry => {
+    const volunteer = person(entry.volunteerId)
+    const attrs = { 'shift-id': item.id, 'volunteer-id': volunteer.id }
+    const status = { 'no-show': 'No-show', attended: 'Attended', confirmed: 'Confirmed', waitlisted: 'Waitlisted' }[entry.status]
+    return '<li><div class="row"><span>' + esc(volunteer.name) + ' <span class="pill">' + status + '</span></span>' +
+      (isOpen(item) && ['confirmed', 'waitlisted'].includes(entry.status) ? button('Cancel ' + volunteer.name.split(' ')[0], 'cancel', attrs, true) : '') + '</div>' +
+      (item.date <= today() && entry.status !== 'waitlisted'
+        ? '<form data-form="attendance" class="no-print"><input type="hidden" name="shiftId" value="' + esc(item.id) +
+        '"><input type="hidden" name="volunteerId" value="' + esc(volunteer.id) +
+        '"><div class="row"><label>Status<select name="status">' + option('attended', 'Attended', entry.status) + option('no-show', 'No-show', entry.status) +
+        '</select></label>' + input('Minutes', 'minutes', 'number', entry.minutes ?? '', false) + '<button>Save attendance</button></div></form>' : '') + '</li>'
+  }).join('')
+  return '<article class="card"><h3>' + esc(item.role) + '</h3><span class="pill' + (count < item.capacity ? ' gap' : '') + '">' + count + '/' + item.capacity +
+    ' staffed</span><p class="muted">' + shiftTime(item) +
+    (item.training ? ' · ' + esc(item.training) + ' training' : '') + '</p><ul class="roster">' + (rows || '<li>No registrations yet.</li>') + '</ul>' + recoveryCard(item) + '</article>'
+}
+
+function groups(items) {
+  const events = Map.groupBy(items, item => JSON.stringify([item.event, item.date]))
+  return [...events.values()].map(shifts => {
+    const first = shifts[0]
+    const count = shifts.reduce((sum, item) => sum + filled(item.id), 0)
+    const total = shifts.reduce((sum, item) => sum + item.capacity, 0)
+    return '<section class="event"><div class="event-head"><h2>' + esc(first.event) + '</h2><span class="pill' + (count < total ? ' gap' : '') +
+      '">' + count + '/' + total + ' staffed</span></div><div class="card-list">' + shifts.map(shiftCard).join('') + '</div></section>'
+  }).join('')
+}
+
+function previewChoices(id) {
+  return option('extra', 'Add one required spot') + roster(id).filter(s => s.status === 'confirmed')
+    .map(s => option(s.volunteerId, 'Cancel ' + person(s.volunteerId).name)).join('')
+}
+
+function schedule() {
+  const upcoming = state.shifts.filter(isOpen).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
+  const total = upcoming.reduce((sum, item) => sum + item.capacity, 0)
+  const covered = upcoming.reduce((sum, item) => sum + filled(item.id), 0)
+  const offer = state.offer
+  return header('Coordinator workspace', 'Volunteer schedule', 'Manage service opportunities, review sign-ups, and resolve staffing gaps.') +
+    '<div class="stats">' + stat(covered + '/' + total, 'Upcoming spots staffed') + stat(state.volunteers.length, 'Volunteer profiles') +
+    stat(state.signups.filter(s => s.status === 'waitlisted' && isOpen(shift(s.shiftId))).length, 'On upcoming waitlists') + '</div>' +
+    (offer ? '<section class="card highlight"><h2>Pending recovery</h2><p>' + offer.accepted.length + '/' + offer.moves.length +
+      ' volunteers accepted. Assignments change when everyone accepts.</p>' + moveList(offer.moves) +
+      '<div class="row"><a class="button" href="#volunteers">Open volunteer portal</a>' +
+      button('Withdraw offers', 'withdraw', { 'offer-id': offer.id }, true) + '</div></section>' : '') +
+    more('Publish an opportunity', '<form data-form="publish"><div class="fields">' +
+      input('Event name', 'event') + input('Volunteer role', 'role') + input('Date', 'date', 'date', today()) +
+      input('Start', 'start', 'time', '09:00') + input('End', 'end', 'time', '11:00') + input('People needed', 'capacity', 'number', 1) +
+      input('Required training (optional)', 'training', 'text', '', false) + '</div><button>Publish shift</button></form>') +
+    more('What-If Preview', '<p class="muted">Try a cancellation or add one required spot without editing the schedule.</p>' +
+      '<form data-form="preview"><div class="row"><label>Shift<select name="shift">' +
+      upcoming.map(item => option(item.id, item.event + ' / ' + item.role)).join('') + '</select></label><label>Scenario<select name="person">' +
+      previewChoices(upcoming[0]?.id) + '</select></label><button>Preview scenario</button></div></form><div id="preview" aria-live="polite"></div>') +
+    groups(upcoming) + more('Past shifts and attendance', groups(state.shifts.filter(item => !isOpen(item))))
+}
+
+function profiles() {
+  const volunteer = person(selected)
+  const signups = volunteer ? state.signups.filter(s => s.volunteerId === volunteer.id) : []
+  const offer = state.offer
+  const move = offer?.moves.find(item => item.volunteerId === selected)
+  const offered = move ? '<section class="card highlight"><h2>Recovery offer</h2>' + moveList([move]) + '<p>' +
+    (offer.accepted.includes(selected) ? 'You accepted. The schedule will update when everyone accepts.' :
+      'Accept this assignment to help fill a staffing gap.') + '</p>' +
+    (offer.accepted.includes(selected) ? '' : button('Accept assignment', 'confirm', { 'offer-id': offer.id, 'volunteer-id': selected })) + ' ' +
+    button('Decline', 'decline', { 'offer-id': offer.id, 'volunteer-id': selected }, true) + '</section>' : ''
+  const profileForm = '<form data-form="profile"><input type="hidden" name="volunteerId" value="' + esc(volunteer?.id) + '"><div class="fields">' +
+    input('Full name', 'name', 'text', volunteer?.name) + input('Email', 'email', 'email', volunteer?.email) +
+    input('Training (comma separated)', 'skills', 'text', volunteer?.skills.join(', '), false) +
+    input('Interests (comma separated)', 'interests', 'text', volunteer?.interests.join(', '), false) +
+    input('Available from', 'availableFrom', 'time', volunteer?.availableFrom ?? '08:00') + input('Available until', 'availableUntil', 'time', volunteer?.availableUntil ?? '17:00') +
+    '</div><p><label class="check"><input name="flexible" type="checkbox"' + (volunteer?.flexible ? ' checked' : '') + '> Open to switching roles when a shift needs help</label></p>' +
+    '<button>Save profile</button></form>'
+  if (!volunteer) return header('Volunteer portal', 'Join the pantry', 'Create a volunteer profile to browse and register for opportunities.') +
+    '<button class="secondary" data-action="select-profile" data-volunteer-id="maya">Back to demo profiles</button><div class="card">' + profileForm + '</div>'
+  const opportunities = state.shifts.filter(isOpen).map(item => {
+    const signup = signups.find(s => s.shiftId === item.id)
+    const match = volunteer.interests.some(value => value.toLowerCase() === item.role.toLowerCase())
+    const trained = !item.training || volunteer.skills.includes(item.training)
+    const available = volunteer.availableFrom <= item.start && volunteer.availableUntil >= item.end
+    const overlap = state.shifts.some(other => other.id !== item.id && other.date === item.date &&
+      other.start < item.end && item.start < other.end && signups.some(entry => entry.shiftId === other.id && entry.status === 'confirmed'))
+    const waiting = filled(item.id) >= item.capacity
+    const status = !trained ? 'Requires ' + item.training + ' training' : !available ? 'Outside your availability' :
+      overlap ? 'Overlaps a confirmed shift' : match ? 'Matches your interests' : 'Within your availability'
+    const attrs = { 'shift-id': item.id, 'volunteer-id': selected }
+    return { match, html: '<article class="card"><h3>' + esc(item.event) + '</h3><p>' + esc(item.role) + ' · ' + shiftTime(item) +
+      '</p><p class="muted">' + esc(status) + '</p>' + (signup
+        ? '<span class="pill">' + esc(signup.status) + '</span> ' +
+          (['confirmed', 'waitlisted'].includes(signup.status) ? button('Cancel registration', 'cancel', attrs, true) : '')
+        : trained && available && !overlap
+          ? button(waiting ? 'Join waitlist' : 'Sign up', 'signup', attrs) : '') + '</article>' }
+  }).sort((a, b) => Number(b.match) - Number(a.match))
+  const verified = signups.filter(s => s.status === 'attended')
+  return header('Volunteer portal', 'Welcome, ' + esc(volunteer.name.split(' ')[0]), 'Find a shift, manage your schedule, and see your verified service hours.') +
+    '<div class="card row no-print"><label>Demo profile<select id="profile-picker">' +
+    state.volunteers.map(item => option(item.id, item.name, selected)).join('') + '</select></label>' +
+    button('Create profile', 'select-profile', { 'volunteer-id': 'new' }, true) + '</div>' + offered +
+    more('Edit your profile', profileForm) + '<h2>Open opportunities</h2><div class="card-list no-print">' +
+    (opportunities.map(item => item.html).join('') || '<p>No open shifts.</p>') + '</div><section class="card"><h2>Verified service hours</h2><p>' +
+    esc(volunteer.name) + ' · <strong>' + serviceTime(verified.reduce((sum, s) => sum + (s.minutes ?? 0), 0)) + '</strong></p>' +
+    '<ul>' + (verified.map(s => '<li>' + esc(shift(s.shiftId).event) + ' · ' + esc(shift(s.shiftId).date) + ' · ' + serviceTime(s.minutes) + '</li>').join('') ||
+      '<li>No verified service hours yet.</li>') + '</ul>' + button('Print service record', 'print', {}, true) + '</section>'
+}
+
+function reportRows() {
+  return state.shifts.filter(item =>
+    (!reportFilters.event || item.event === reportFilters.event) &&
+    (!reportFilters.role || item.role === reportFilters.role) &&
+    (!reportFilters.from || item.date >= reportFilters.from) &&
+    (!reportFilters.through || item.date <= reportFilters.through))
+    .map(item => {
+      const entries = roster(item.id)
+      const attended = entries.filter(s => s.status === 'attended')
+      return {
+        date: item.date, event: item.event, role: item.role, capacity: item.capacity,
+        staffed: filled(item.id), attended: attended.length,
+        noShows: entries.filter(s => s.status === 'no-show').length,
+        minutes: attended.reduce((sum, s) => sum + (s.minutes ?? 0), 0),
+      }
+    }).sort((a, b) => a.date.localeCompare(b.date))
+}
+
+const columns = ['Date', 'Event', 'Role', 'Required', 'Staffed', 'Attended', 'No-shows', 'Verified hours']
+const values = row => [row.date, row.event, row.role, row.capacity, row.staffed, row.attended, row.noShows, hours(row.minutes)]
+function reports() {
+  const rows = reportRows()
+  const total = key => rows.reduce((sum, row) => sum + row[key], 0)
+  const capacity = total('capacity')
+  const options = (key, label) => option('', label) + [...new Set(state.shifts.map(item => item[key]))].sort()
+    .map(item => option(item, item, reportFilters[key])).join('')
+  return header('Coordinator workspace', 'Impact reports', 'Review staffing and participation by event, role, and date.') +
+    '<form data-form="filters" class="card"><div class="fields"><label>Event<select name="event">' + options('event', 'All events') +
+    '</select></label><label>Role<select name="role">' + options('role', 'All roles') + '</select></label>' +
+    input('From', 'from', 'date', reportFilters.from, false) + input('Through', 'through', 'date', reportFilters.through, false) +
+    '</div><div class="row"><button>Apply filters</button>' + button('Clear filters', 'clear', {}, true) + '</div></form>' +
+    '<div class="stats">' + stat(capacity ? Math.round(total('staffed') / capacity * 100) + '%' : '—', 'Fill rate') +
+    stat(total('attended'), 'Attended') + stat(total('noShows'), 'No-shows') + stat(hours(total('minutes')), 'Verified hours') + '</div>' +
+    '<section class="card"><h2>Shift summary</h2><p class="muted">Fill rate counts scheduled spots. Attendance counts verified visits.</p>' +
+    '<div class="row">' + button('Export CSV', 'export', {}, true) + button('Print report', 'print', {}, true) + '</div>' +
+    '<div class="table-wrap"><table aria-label="Shift summary"><thead><tr>' + columns.map(label => '<th scope="col">' + label + '</th>').join('') +
+    '</tr></thead><tbody>' + (rows.map(row => '<tr>' + values(row).map(value => '<td>' + esc(value) + '</td>').join('') + '</tr>').join('') ||
+      '<tr><td colspan="8">No shifts match these filters.</td></tr>') + '</tbody></table></div></section>'
+}
+
+function help() {
+  return header('Task guide', 'How can we help?', 'Choose a question to see instructions and open the right screen.') +
+    more('How do I post a volunteer opportunity?', '<p>On Schedule, expand Publish an opportunity. Enter the role, times, and staffing target.</p><a href="#schedule">Open Schedule</a>') +
+    more('How do I fill a last-minute cancellation?', '<p>Open Schedule and find the role with a vacancy. Review Recover Coverage, send the offers, then open Volunteer portal to accept as each demo volunteer.</p><a href="#schedule">Open Schedule</a>') +
+    more('How do I sign up or join a waitlist?', '<p>Choose a profile in Volunteer portal and browse eligible shifts. Full shifts offer a waitlist.</p><a href="#volunteers">Open Volunteer portal</a>') +
+    more('How do I record and report service hours?', '<p>Open Schedule → Past shifts and attendance. Choose a volunteer’s status and enter minutes if they attended. Open Impact reports to filter or export the results.</p><a href="#reports">Open Impact reports</a>')
+}
+
+const pages = { '#schedule': schedule, '#volunteers': profiles, '#reports': reports, '#help': help }
+let activePage = '#schedule'
+function render() {
+  if (!state) return
+  const candidate = location.hash
+  if (Object.hasOwn(pages, candidate)) activePage = candidate
+  screen.innerHTML = pages[activePage]()
+  document.querySelectorAll('nav a').forEach(link => {
+    if (link.hash === activePage) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+}
+function message(value, error = false) {
+  notice.textContent = value
+  notice.classList.toggle('error', error)
+}
+async function request(path, init) {
+  const response = await fetch(path, init)
+  const payload = await response.json()
+  if (!response.ok) throw Error(payload.error)
+  return payload
+}
+async function refresh() {
+  const payload = await request('/api/state')
+  state = payload.state
+  plans = payload.plans
+}
+async function mutate(action, data) {
+  if (busy || !state) return
+  busy = true
+  try {
+    await request('/api/action', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, action, revision: state.revision }),
+    })
+    await refresh()
+    if (action === 'profile' && selected === 'new') selected = state.volunteers.at(-1).id
+    if (action === 'reset') {
+      selected = 'maya'
+      reportFilters = {}
+      activePage = '#schedule'
+      location.hash = 'schedule'
+    }
+    render()
+    document.querySelector('h1')?.setAttribute('tabindex', '-1')
+    document.querySelector('h1')?.focus()
+    message({
+      cancel: 'Registration canceled.',
+      offer: 'Recovery offers sent. Accept them in the volunteer portal.',
+      confirm: state.offer ? 'You accepted the offer.' : 'Everyone accepted. The schedule was updated.',
+      signup: 'Registration updated. Check the shift card for your status.',
+      attendance: 'Attendance saved.',
+      publish: 'Opportunity published.',
+      profile: 'Profile saved.',
+      reset: 'Demo reset.',
+      decline: 'Offer declined. The schedule is unchanged.',
+      withdraw: 'Recovery offers withdrawn.',
+    }[action] ?? 'Saved.')
+  } catch (error) {
+    if (error.message.includes('out of date')) {
+      try { await refresh(); render() } catch { /* original message remains actionable */ }
+    }
+    message(error.message, true)
+  } finally {
+    busy = false
+  }
+}
+function exportCsv() {
+  const quote = cell => {
+    const value = String(cell)
+    const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value
+    return '"' + safe.replaceAll('"', '""') + '"'
+  }
+  const contents = [columns, ...reportRows().map(row => [...values(row).slice(0, -1), Number((row.minutes / 60).toFixed(2))])]
+    .map(row => row.map(quote).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'shiftrelay-impact.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+document.addEventListener('click', event => {
+  const control = event.target.closest('button[data-action]')
+  if (!control) return
+  const { action, ...data } = control.dataset
+  if (action === 'select-profile') {
+    selected = data.volunteerId
+    render()
+  } else if (action === 'clear') {
+    reportFilters = {}
+    render()
+  } else if (action === 'export') exportCsv()
+  else if (action === 'print') window.print()
+  else if (action !== 'reset' || window.confirm('Reset the sample schedule and all local demo edits?')) mutate(action, data)
+})
+screen.addEventListener('change', event => {
+  if (event.target.id === 'profile-picker') {
+    selected = event.target.value
+    render()
+    document.querySelector('#profile-picker')?.focus()
+  }
+  if (event.target.name === 'shift' && event.target.form.dataset.form === 'preview') {
+    event.target.form.elements.person.innerHTML = previewChoices(event.target.value)
+    document.querySelector('#preview').textContent = ''
+  }
+})
+screen.addEventListener('submit', async event => {
+  const form = event.target
+  const action = form.dataset.form
+  if (!action) return
+  event.preventDefault()
+  const fields = Object.fromEntries(new FormData(form))
+  if (action === 'filters') {
+    if (fields.from && fields.through && fields.from > fields.through) return message('The end date must be on or after the start date.', true)
+    reportFilters = fields
+    render()
+    message('Report filters applied.')
+  } else if (action === 'preview') {
+    const destination = document.querySelector('#preview')
+    try {
+      const result = await request('/api/preview?' + new URLSearchParams(fields))
+      destination.innerHTML = '<p><strong>Coverage ' + result.before.covered + '/' + result.before.required + ' → ' +
+        result.after.covered + '/' + result.after.required + '</strong></p>' +
+        (result.moves.length ? '<p>Possible recovery plan</p>' + moveList(result.moves) : '<p>No replacement plan found.</p>')
+    } catch (error) {
+      destination.textContent = error.message
+    }
+  } else {
+    if (action === 'profile') fields.flexible = fields.flexible === 'on'
+    mutate(action, fields)
+  }
+})
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#main') return
+  message('')
+  render()
+  screen.querySelector('h1')?.setAttribute('tabindex', '-1')
+  screen.querySelector('h1')?.focus()
+})
+try {
+  await refresh()
+  render()
+} catch (error) {
+  message('ShiftRelay could not load. Restart the local server and refresh the page.', true)
+}
