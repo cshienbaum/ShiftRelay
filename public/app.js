@@ -220,15 +220,39 @@ function reports() {
       '<tr><td colspan="8">No shifts match these filters.</td></tr>') + '</tbody></table></div></section>'
 }
 
-function help() {
-  return header('Task guide', 'How can we help?', 'Choose a question to see instructions and open the right screen.') +
-    more('How do I post a volunteer opportunity?', '<p>Open Manage opportunities. Enter the role, times, and staffing target.</p><a href="#opportunities">Manage opportunities</a>') +
-    more('How do I fill a last-minute cancellation?', '<p>Open Schedule and find the role with a vacancy. Review Recover Coverage, send the offers, then open Volunteer portal to accept as each demo volunteer.</p><a href="#schedule">Open Schedule</a>') +
-    more('How do I sign up or join a waitlist?', '<p>Choose a profile in Volunteer portal and browse eligible shifts. Full shifts offer a waitlist.</p><a href="#volunteers">Open Volunteer portal</a>') +
-    more('How do I record and report service hours?', '<p>Open Attendance. Choose a volunteer’s status and enter minutes if they attended. Open Impact reports to filter or export the results.</p><a href="#reports">Open Impact reports</a>')
+const guides = [
+  ['How do I publish or edit a shift?', 'Open Manage opportunities. Enter the event, role, date, times and staffing target, then select Publish shift. To change a shift, expand it under Existing shifts and choose Save shift.', 'Manage opportunities', '#opportunities', 'publish create post add edit change opportunity opportunities event shift capacity'],
+  ['How can I cover a cancellation?', 'Find the open role on Schedule. If Recover Coverage offers a plan, select Send recovery offers. Each volunteer accepts in the Volunteer portal. The roster updates after everyone accepts.', 'Schedule', '#schedule', 'recover recovery cover cancellation cancel replacement standby gap short staffed offer'],
+  ['Can I try a schedule change first?', 'In Coverage preview, choose a shift and a scenario, then select Preview scenario. You can see the projected staffing and any suggested replacements before editing the schedule.', 'Coverage preview', '#preview', 'preview simulate what if forecast scenario'],
+  ['How do I sign up or join a waitlist?', 'Choose your profile in Volunteer portal and browse open opportunities. Register for an eligible shift or join its waitlist if it is full. Check the shift card for training, timing or availability conflicts.', 'Volunteer portal', '#volunteers', 'register signup sign up waitlist full eligible join overlap'],
+  ['Where do I edit a volunteer profile?', 'In Volunteer portal, choose a profile and expand Edit your profile. Update the name, email, training, interests, availability or willingness to switch roles, then save.', 'Volunteer portal', '#volunteers', 'profile volunteer email skills availability interests flexible training'],
+  ['How do I record attendance and hours?', 'Open Attendance and find the completed shift. Select the attendance status and enter the verified minutes for someone who attended. The saved hours appear in Impact reports and on the volunteer’s service record.', 'Attendance', '#attendance', 'attendance attended minutes record hours service no show'],
+  ['How do I export an impact report?', 'In Impact reports, filter by event, role or date and select Apply filters. Use Export CSV for the displayed rows or Print report for a printable copy.', 'Impact reports', '#reports', 'impact report reports export csv print data filter fill rate'],
+  ['How do I change my organization’s name?', 'Open Organization setup, enter the name and select Save organization. The sidebar shows the saved name across the app.', 'Organization setup', '#organization', 'organization facility rename name branding setup']
+]
+const words = text => text.toLowerCase().match(/[a-z0-9]+/g) || []
+const stopWords = new Set(words('a an the how do does i my me our is it what can to for of on and in with where are you your please tell someone could would'))
+function matches(query) {
+  const tokens = [...new Set(words(query).filter(word => !stopWords.has(word)))]
+  return guides.map(guide => {
+    const keywords = new Set(words(guide[4]))
+    const title = new Set(words(guide[0]))
+    const score = tokens.reduce((sum, word) => sum + (keywords.has(word) ? 3 : title.has(word) ? 1 : 0), 0)
+    return { guide, score }
+  }).filter(item => item.score).sort((a,b) => b.score - a.score)
 }
-
-const pages = { '#organization': organization, '#opportunities': opportunities, '#preview': preview, '#attendance': attendance, '#schedule': schedule, '#volunteers': profiles, '#reports': reports, '#help': help }
+function faqItems(query) {
+  const found = query.trim() ? matches(query).map(item => item.guide) : guides
+  return found.map(([question, answer, label, route]) => more(question, '<p>' + answer + '</p><a href="' + route + '">' + label + '</a>')).join('') || '<p>No matching questions. Try “waitlist” or “hours”.</p>'
+}
+function faqs() {
+  return header('ShiftRelay guide', 'FAQs', 'Find an answer and jump directly to the screen you need.') +
+    '<label>Search FAQs<input id="faq-search" type="search" placeholder="Try attendance or scheduling"></label><div id="faq-results">' + faqItems('') + '</div>'
+}
+screen.addEventListener('input', event => {
+  if (event.target.id === 'faq-search') document.querySelector('#faq-results').innerHTML = faqItems(event.target.value)
+})
+const pages = { '#organization': organization, '#opportunities': opportunities, '#preview': preview, '#attendance': attendance, '#schedule': schedule, '#volunteers': profiles, '#reports': reports, '#faqs': faqs, '#help': faqs }
 let activePage = '#schedule'
 function render() {
   if (!state) return
@@ -374,4 +398,78 @@ try {
   render()
 } catch (error) {
   message('ShiftRelay could not load. Restart the local server and refresh the page.', true)
+}
+
+const widget = document.querySelector('#assistant-widget')
+const panel = document.querySelector('#chat-panel')
+const opener = document.querySelector('#open-chat')
+const handle = document.querySelector('#move-chat')
+const questionInput = document.querySelector('#chat-input')
+let position
+try { position = JSON.parse(localStorage.getItem('shiftrelay-chat-position')) } catch {}
+function place(x, y) {
+  const inset = 8
+  const left = Math.max(inset, Math.min(x, innerWidth - widget.offsetWidth - inset))
+  const top = Math.max(inset, Math.min(y, innerHeight - widget.offsetHeight - inset))
+  Object.assign(widget.style, {left: left + 'px', top: top + 'px', right:'auto', bottom:'auto'})
+}
+function fit() {
+  if (Number.isFinite(position?.right) && Number.isFinite(position?.bottom)) {
+    place(innerWidth - widget.offsetWidth - position.right, innerHeight - widget.offsetHeight - position.bottom)
+  }
+}
+function remember() {
+  const box = widget.getBoundingClientRect()
+  position = {right:innerWidth - box.right, bottom:innerHeight - box.bottom}
+  try { localStorage.setItem('shiftrelay-chat-position', JSON.stringify(position)) } catch {}
+}
+fit()
+window.addEventListener('resize', fit)
+function toggleChat(open) {
+  panel.hidden = !open
+  opener.setAttribute('aria-expanded', String(open))
+  fit()
+  ;(open ? questionInput : opener).focus()
+}
+opener.onclick = () => toggleChat(panel.hidden)
+document.querySelector('#close-chat').onclick = () => toggleChat(false)
+widget.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !panel.hidden) toggleChat(false)
+})
+let drag
+handle.onpointerdown = event => {
+  const box = widget.getBoundingClientRect()
+  drag = [event.clientX - box.left, event.clientY - box.top]
+  handle.setPointerCapture(event.pointerId)
+}
+handle.onpointermove = event => { if (drag) place(event.clientX - drag[0], event.clientY - drag[1]) }
+handle.onlostpointercapture = () => { drag = null; remember() }
+handle.onkeydown = event => {
+  const delta = {ArrowUp:[0,-24], ArrowDown:[0,24], ArrowLeft:[-24,0], ArrowRight:[24,0]}[event.key]
+  if (!delta) return
+  event.preventDefault()
+  const box = widget.getBoundingClientRect()
+  place(box.left + delta[0], box.top + delta[1])
+  remember()
+}
+document.querySelector('#chat-form').onsubmit = event => {
+  event.preventDefault()
+  const query = questionInput.value.trim()
+  if (!query) return
+  const log = document.querySelector('#chat-log')
+  const user = document.createElement('p')
+  user.className = 'chat-question'
+  user.textContent = query
+  const reply = document.createElement('p')
+  const result = matches(query)[0]?.guide
+  reply.textContent = result ? result[1] : 'I can help with ShiftRelay workflows. Try asking about shifts, waitlists, attendance or reports.'
+  const link = document.createElement('a')
+  link.href = result?.[3] || '#faqs'
+  link.textContent = result?.[2] || 'Browse FAQs'
+  link.onclick = () => toggleChat(false)
+  reply.append(document.createElement('br'),link)
+  log.append(user, reply)
+  questionInput.value = ''
+  log.scrollTop = log.scrollHeight
+  questionInput.focus()
 }

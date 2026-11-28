@@ -17,7 +17,7 @@
         <a href="#schedule">Schedule</a>
         <a href="#opportunities">Manage opportunities</a><a href="#preview">Coverage preview</a><a href="#attendance">Attendance</a><a href="#volunteers">Volunteer portal</a>
         <a href="#reports">Impact reports</a>
-        <a href="#organization">Organization setup</a><a href="#help">Help</a>
+        <a href="#organization">Organization setup</a><a href="#faqs">FAQs</a>
       </nav>
       <div class="sidebar-footer"><span>Local workspace</span><button type="button" data-action="reset">Reset demo</button></div>
     </aside>
@@ -26,5 +26,13 @@
       <div id="screen"><h1>Loading ShiftRelay</h1></div>
     </main>
   </div>
+<aside id="assistant-widget" aria-label="ShiftRelay chat">
+    <section id="chat-panel" aria-label="Ask ShiftRelay" hidden>
+      <header><strong>Ask ShiftRelay</strong><button id="close-chat" aria-label="Close chat">×</button></header>
+      <div id="chat-log" role="log" aria-live="polite"><p>What would you like to do? Try “How do I cover a cancellation?”</p></div>
+      <form id="chat-form"><label for="chat-input">Your question</label><div><input id="chat-input" maxlength="500" required autocomplete="off"><button>Send</button></div></form>
+    </section>
+    <div class="chat-controls"><button id="move-chat" aria-label="Move chat. Drag or use arrow keys" title="Drag to move, or use arrow keys">✥</button><button id="open-chat" aria-controls="chat-panel" aria-expanded="false">Ask ShiftRelay</button></div>
+  </aside>
 </body>
 </html>
