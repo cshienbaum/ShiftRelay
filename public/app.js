@@ -95,17 +95,42 @@ function schedule() {
       ' volunteers accepted. Assignments change when everyone accepts.</p>' + moveList(offer.moves) +
       '<div class="row"><a class="button" href="#volunteers">Open volunteer portal</a>' +
       button('Withdraw offers', 'withdraw', { 'offer-id': offer.id }, true) + '</div></section>' : '') +
-    more('Publish an opportunity', '<form data-form="publish"><div class="fields">' +
-      input('Event name', 'event') + input('Volunteer role', 'role') + input('Date', 'date', 'date', today()) +
-      input('Start', 'start', 'time', '09:00') + input('End', 'end', 'time', '11:00') + input('People needed', 'capacity', 'number', 1) +
-      input('Required training (optional)', 'training', 'text', '', false) + '</div><button>Publish shift</button></form>') +
-    more('What-If Preview', '<p class="muted">Try a cancellation or add one required spot without editing the schedule.</p>' +
-      '<form data-form="preview"><div class="row"><label>Shift<select name="shift">' +
-      upcoming.map(item => option(item.id, item.event + ' / ' + item.role)).join('') + '</select></label><label>Scenario<select name="person">' +
-      previewChoices(upcoming[0]?.id) + '</select></label><button>Preview scenario</button></div></form><div id="preview" aria-live="polite"></div>') +
-    groups(upcoming) + more('Past shifts and attendance', groups(state.shifts.filter(item => !isOpen(item))))
+    groups(upcoming)
 }
 
+function shiftForm(item) {
+  return '<form data-form="' + (item ? 'edit-shift' : 'publish') + '">' +
+    (item ? '<input type="hidden" name="shiftId" value="' + esc(item.id) + '">' : '') +
+    '<div class="fields">' + input('Event name', 'event', 'text', item?.event) +
+    input('Volunteer role', 'role', 'text', item?.role) + input('Date', 'date', 'date', item?.date ?? today()) +
+    input('Start time', 'start', 'time', item?.start ?? '09:00') + input('End time', 'end', 'time', item?.end ?? '11:00') +
+    input('People needed', 'capacity', 'number', item?.capacity ?? 1) +
+    input('Required training (optional)', 'training', 'text', item?.training, false) +
+    '</div><button>' + (item ? 'Save shift' : 'Publish shift') + '</button></form>'
+}
+function opportunities() {
+  return header('Planning', 'Manage opportunities', 'Publish a role or update an existing shift.') +
+    '<section class="card"><h2>Publish an opportunity</h2>' + shiftForm() + '</section><h2>Existing shifts</h2>' +
+    state.shifts.map(item => more(esc(item.event + ' / ' + item.role + ' · ' + item.date), shiftForm(item))).join('')
+}
+function organization() {
+  return header('Settings', 'Organization setup', 'Choose the name volunteers see in this workspace.') +
+    '<form class="card" data-form="organization">' + input('Organization name', 'name', 'text', state.organization ?? '') +
+    '<button>Save organization</button></form><div class="card"><h2>Set up your program</h2><p><a href="#opportunities">Edit events, roles, staffing and training</a></p><p><a href="#volunteers">Manage volunteer profiles and availability</a></p></div>'
+}
+function attendance() {
+  const past = state.shifts.filter(item => !isOpen(item))
+  return header('Service records', 'Attendance', 'Record attendance and verified minutes for completed shifts.') +
+    (past.length ? groups(past) : '<p>No completed shifts yet.</p>')
+}
+function preview() {
+  const upcoming = state.shifts.filter(isOpen)
+  return header('Planning', 'Coverage preview', 'See how a staffing change would affect an event.') +
+    (upcoming.length ? '<section class="card">' + '<p class="muted">Try a cancellation or add one required spot without editing the schedule.</p>' +
+      '<form data-form="preview"><div class="row"><label>Shift<select name="shift">' +
+      upcoming.map(item => option(item.id, item.event + ' / ' + item.role)).join('') + '</select></label><label>Scenario<select name="person">' +
+      previewChoices(upcoming[0]?.id) + '</select></label><button>Preview scenario</button></div></form><div id="preview" aria-live="polite"></div>' + '</section>' : '<p>Publish an upcoming shift to preview its coverage.</p>')
+}
 function profiles() {
   const volunteer = person(selected)
   const signups = volunteer ? state.signups.filter(s => s.volunteerId === volunteer.id) : []
@@ -123,8 +148,8 @@ function profiles() {
     input('Available from', 'availableFrom', 'time', volunteer?.availableFrom ?? '08:00') + input('Available until', 'availableUntil', 'time', volunteer?.availableUntil ?? '17:00') +
     '</div><p><label class="check"><input name="flexible" type="checkbox"' + (volunteer?.flexible ? ' checked' : '') + '> Open to switching roles when a shift needs help</label></p>' +
     '<button>Save profile</button></form>'
-  if (!volunteer) return header('Volunteer portal', 'Join the pantry', 'Create a volunteer profile to browse and register for opportunities.') +
-    '<button class="secondary" data-action="select-profile" data-volunteer-id="maya">Back to demo profiles</button><div class="card">' + profileForm + '</div>'
+  if (!volunteer) return header('Volunteer portal', 'Join the volunteer team', 'Create a volunteer profile to browse and register for opportunities.') +
+    '<button class="secondary" data-action="select-profile" data-volunteer-id="maya">Back to profiles</button><div class="card">' + profileForm + '</div>'
   const opportunities = state.shifts.filter(isOpen).map(item => {
     const signup = signups.find(s => s.shiftId === item.id)
     const match = volunteer.interests.some(value => value.toLowerCase() === item.role.toLowerCase())
@@ -145,7 +170,7 @@ function profiles() {
   }).sort((a, b) => Number(b.match) - Number(a.match))
   const verified = signups.filter(s => s.status === 'attended')
   return header('Volunteer portal', 'Welcome, ' + esc(volunteer.name.split(' ')[0]), 'Find a shift, manage your schedule, and see your verified service hours.') +
-    '<div class="card row no-print"><label>Demo profile<select id="profile-picker">' +
+    '<div class="card row no-print"><label>Volunteer profile<select id="profile-picker">' +
     state.volunteers.map(item => option(item.id, item.name, selected)).join('') + '</select></label>' +
     button('Create profile', 'select-profile', { 'volunteer-id': 'new' }, true) + '</div>' + offered +
     more('Edit your profile', profileForm) + '<h2>Open opportunities</h2><div class="card-list no-print">' +
@@ -197,18 +222,19 @@ function reports() {
 
 function help() {
   return header('Task guide', 'How can we help?', 'Choose a question to see instructions and open the right screen.') +
-    more('How do I post a volunteer opportunity?', '<p>On Schedule, expand Publish an opportunity. Enter the role, times, and staffing target.</p><a href="#schedule">Open Schedule</a>') +
+    more('How do I post a volunteer opportunity?', '<p>Open Manage opportunities. Enter the role, times, and staffing target.</p><a href="#opportunities">Manage opportunities</a>') +
     more('How do I fill a last-minute cancellation?', '<p>Open Schedule and find the role with a vacancy. Review Recover Coverage, send the offers, then open Volunteer portal to accept as each demo volunteer.</p><a href="#schedule">Open Schedule</a>') +
     more('How do I sign up or join a waitlist?', '<p>Choose a profile in Volunteer portal and browse eligible shifts. Full shifts offer a waitlist.</p><a href="#volunteers">Open Volunteer portal</a>') +
-    more('How do I record and report service hours?', '<p>Open Schedule → Past shifts and attendance. Choose a volunteer’s status and enter minutes if they attended. Open Impact reports to filter or export the results.</p><a href="#reports">Open Impact reports</a>')
+    more('How do I record and report service hours?', '<p>Open Attendance. Choose a volunteer’s status and enter minutes if they attended. Open Impact reports to filter or export the results.</p><a href="#reports">Open Impact reports</a>')
 }
 
-const pages = { '#schedule': schedule, '#volunteers': profiles, '#reports': reports, '#help': help }
+const pages = { '#organization': organization, '#opportunities': opportunities, '#preview': preview, '#attendance': attendance, '#schedule': schedule, '#volunteers': profiles, '#reports': reports, '#help': help }
 let activePage = '#schedule'
 function render() {
   if (!state) return
   const candidate = location.hash
   if (Object.hasOwn(pages, candidate)) activePage = candidate
+  document.querySelector('.org').textContent = state.organization || 'Volunteer workspace'
   screen.innerHTML = pages[activePage]()
   document.querySelectorAll('nav a').forEach(link => {
     if (link.hash === activePage) link.setAttribute('aria-current', 'page')

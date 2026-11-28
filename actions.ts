@@ -17,7 +17,9 @@ const list = (value: string) => [...new Set(value.split(',').map(item => item.tr
 export function apply(state: State, data: Record<string, unknown>): State {
   check(data.revision === state.revision, 'This page was out of date. Review the latest schedule and try again.')
   if (data.action === 'reset') return seed(state.revision + 1)
-  if (data.action === 'profile') {
+  if (data.action === 'organization') {
+    state.organization = field(data, 'name')
+  } else if (data.action === 'profile') {
     const name = field(data, 'name')
     const email = field(data, 'email').toLowerCase()
     const availableFrom = field(data, 'availableFrom')
@@ -39,20 +41,35 @@ export function apply(state: State, data: Record<string, unknown>): State {
       }
       Object.assign(existing, updated)
     } else state.volunteers.push(updated)
-  } else if (data.action === 'publish') {
+  } else if (data.action === 'publish' || data.action === 'edit-shift') {
+    const existing = data.action === 'edit-shift' ? state.shifts.find(item => item.id === data.shiftId) : undefined
+    check(data.action === 'publish' || existing, 'Choose an existing shift.')
     const date = field(data, 'date')
     const start = field(data, 'start')
     const end = field(data, 'end')
     const capacity = Number(data.capacity)
     const parsed = new Date(date + 'T00:00:00Z')
-    check(/^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(+parsed) && parsed.toISOString().slice(0, 10) === date && date >= localDay(), 'Choose a valid date today or later.')
+    check(/^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(+parsed) && parsed.toISOString().slice(0, 10) === date && (date >= localDay() || date === existing?.date), 'Choose a valid date today or later.')
     check(time.test(start) && time.test(end) && start < end, 'The shift must end after it starts.')
     check(Number.isInteger(capacity) && capacity >= 1 && capacity <= 100, 'Enter a staffing target from 1 to 100.')
     const shift: Shift = {
-      id: randomUUID(), event: field(data, 'event'), role: field(data, 'role'),
+      id: existing?.id ?? randomUUID(), event: field(data, 'event'), role: field(data, 'role'),
       date, start, end, capacity, training: field(data, 'training', false),
     }
-    state.shifts.push(shift)
+    if (existing) {
+      check(capacity >= coverage(state, existing), 'The target must cover everyone already registered.')
+      for (const signup of state.signups.filter(item => item.shiftId === existing.id)) {
+        if (signup.status === 'confirmed' && date >= localDay()) {
+          const volunteer = state.volunteers.find(item => item.id === signup.volunteerId)!
+          const reason = eligibility(state, volunteer, shift, existing.id)
+          check(!reason, volunteer.name + ': ' + reason)
+        }
+        if (signup.status === 'attended' || signup.status === 'no-show') {
+          check(date < localDay(), 'A shift with recorded attendance must stay in the past.')
+        }
+      }
+      Object.assign(existing, shift)
+    } else state.shifts.push(shift)
   } else if (data.action === 'confirm' || data.action === 'decline' || data.action === 'withdraw') {
     const offer = state.offer
     check(offer?.id === data.offerId && offer, 'This recovery plan is no longer pending.')

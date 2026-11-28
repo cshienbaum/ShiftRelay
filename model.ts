@@ -26,7 +26,7 @@ export type Signup = {
 }
 export type Move = { volunteerId: string; from?: string; to: string }
 export type Offer = { id: string; moves: Move[]; accepted: string[] }
-export type State = { revision: number; volunteers: Volunteer[]; shifts: Shift[]; signups: Signup[]; offer: Offer | null }
+export type State = { revision: number; organization?: string; volunteers: Volunteer[]; shifts: Shift[]; signups: Signup[]; offer: Offer | null }
 
 export function localDay(offset = 0) {
   const now = new Date()
@@ -48,14 +48,14 @@ export function seed(revision = 0): State {
     email: id + '@example.test', availableFrom: '08:00', availableUntil: '17:00',
   }))
   const daysUntilSaturday = (6 - new Date().getDay() + 7) % 7 || 7
-  const distribution = { event: 'Saturday Pantry Distribution', date: localDay(daysUntilSaturday), start: '09:00', end: '11:00' }
+  const distribution = { event: 'Saturday Service Day', date: localDay(daysUntilSaturday), start: '09:00', end: '11:00' }
   return {
     revision, volunteers, offer: null,
     shifts: [
       { ...distribution, id: 'intake', role: 'Intake', capacity: 1, training: 'Intake' },
       { ...distribution, id: 'packing', role: 'Packing', capacity: 3, training: '' },
       { id: 'sorting', event: 'Donation Sorting', role: 'Sorting', date: localDay(3), start: '13:00', end: '15:00', capacity: 2, training: 'Sorting' },
-      { id: 'past', event: 'Previous Pantry Distribution', role: 'Packing', date: localDay(-2), start: '09:00', end: '11:00', capacity: 3, training: '' },
+      { id: 'past', event: 'Community Service Day', role: 'Packing', date: localDay(-2), start: '09:00', end: '11:00', capacity: 3, training: '' },
     ],
     signups: [
       { shiftId: 'intake', volunteerId: 'morgan', status: 'confirmed' },
