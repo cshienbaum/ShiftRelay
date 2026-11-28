@@ -1,3 +1,4 @@
+import { accounts, currentAccount, startSession, endSession, personalState } from './auth.ts'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -14,6 +15,7 @@ const read = db.prepare('SELECT state FROM workspace WHERE id = 1')
 const write = db.prepare('UPDATE workspace SET state = ? WHERE id = 1')
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/login.js', ['login.js','text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
 ])
@@ -33,12 +35,38 @@ const server = createServer(async (request, response) => {
     return json(403, { error: 'Open the app from its local address.' })
   }
   try {
+    const token = /(?:^|; *)relay_session=([a-f0-9]+)/.exec(request.headers.cookie ?? '')?.[1] ?? ''
+    const account = currentAccount(token)
+    if (path === '/api/login' && request.method === 'POST') {
+      if (request.headers['content-type'] !== 'application/json') return json(415, {error:'Expected JSON.'})
+      let body = ''
+      for await (const bytes of request) {
+        body += bytes
+        if (body.length > 2048) return json(413, {error:'Input too large.'})
+      }
+      const credentials = JSON.parse(body)
+      const match = accounts.find(item => item.email === String(credentials.email).trim().toLowerCase() && item.password === credentials.password)
+      if (!match) return json(401, {error:'Invalid sign-in.'})
+      endSession(token)
+      response.setHeader('Set-Cookie', 'relay_session=' + startSession(match) + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800')
+      return json(200,{ok:true})
+    }
+    if (path.startsWith('/api/') && !account) return json(401,{error:'Sign in to continue.'})
+    if (path === '/api/logout' && request.method === 'POST') {
+      endSession(token)
+      response.setHeader('Set-Cookie','relay_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
+      return json(200,{ok:true})
+    }
     if (path === '/api/state' && request.method === 'GET') {
       const state = JSON.parse(String(read.get()!.state)) as State
-      return json(200, { state, plans: Object.fromEntries(state.shifts.map(shift => [shift.id, recommend(state, shift)])) })
+      const viewer = {role:account!.role, name:account!.name, volunteerId:account!.volunteerId}
+      if (viewer.role === 'volunteer') return json(200, {viewer, state:personalState(state, viewer.volunteerId), plans:{},
+        totals:Object.fromEntries(state.shifts.map(item => [item.id, coverage(state,item)]))})
+      return json(200, { viewer, state, plans: Object.fromEntries(state.shifts.map(shift => [shift.id, recommend(state, shift)])) })
     }
     if (path === '/api/preview' && request.method === 'GET') {
       const state = JSON.parse(String(read.get()!.state)) as State
+      if (account?.role !== 'staff') return json(403,{error:'Staff access required.'})
       const query = new URL(request.url!, 'http://127.0.0.1').searchParams
       const shift = state.shifts.find(item => item.id === query.get('shift'))
       if (!shift) return json(404, { error: 'Choose an existing shift.' })
@@ -67,6 +95,9 @@ const server = createServer(async (request, response) => {
       }
       const payload = JSON.parse(Buffer.concat(chunks).toString())
       if (!payload || Array.isArray(payload) || typeof payload !== 'object') return json(400, { error: 'Choose a valid action.' })
+      if (account?.role === 'volunteer' && (!['profile','confirm','decline','signup','cancel'].includes(payload.action) || payload.volunteerId !== account.volunteerId)) {
+        return json(403,{error:'You can only manage your own volunteer profile and registrations.'})
+      }
       db.exec('BEGIN IMMEDIATE')
       try {
         const state = apply(JSON.parse(String(read.get()!.state)), payload)
@@ -78,7 +109,7 @@ const server = createServer(async (request, response) => {
       }
       return json(200, { ok: true })
     }
-    const asset = request.method === 'GET' && assets.get(path)
+    const asset = request.method === 'GET' && (path === '/' && !account ? ['login.html','text/html'] : assets.get(path))
     if (asset) {
       response.writeHead(200, { 'Content-Type': asset[1] + '; charset=utf-8' })
       return response.end(readFileSync(new URL('./public/' + asset[0], import.meta.url)))

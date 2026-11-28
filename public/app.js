@@ -1,6 +1,8 @@
 const screen = document.querySelector('#screen')
 const notice = document.querySelector('#notice')
 let state
+let viewer
+let totals
 let plans
 let selected = 'maya'
 let busy = false
@@ -11,7 +13,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
 const person = id => state.volunteers.find(item => item.id === id)
 const shift = id => state.shifts.find(item => item.id === id)
 const roster = id => state.signups.filter(s => s.shiftId === id)
-const filled = id => roster(id).filter(s => s.status !== 'waitlisted').length
+const filled = id => totals?.[id] ?? roster(id).filter(s => s.status !== 'waitlisted').length
 function today() {
   const now = new Date()
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(value => String(value).padStart(2, '0')).join('-')
@@ -170,9 +172,10 @@ function profiles() {
   }).sort((a, b) => Number(b.match) - Number(a.match))
   const verified = signups.filter(s => s.status === 'attended')
   return header('Volunteer portal', 'Welcome, ' + esc(volunteer.name.split(' ')[0]), 'Find a shift, manage your schedule, and see your verified service hours.') +
-    '<div class="card row no-print"><label>Volunteer profile<select id="profile-picker">' +
+    '<section class="profile-banner"><b class="avatar">' + esc(volunteer.name.split(/\s+/).map(part => part[0]).slice(0,2).join('')) + '</b><div><h2>' + esc(volunteer.name) + '</h2><p>' + esc(volunteer.interests.join(', ') || 'Volunteer') + ' · Available ' + esc(volunteer.availableFrom + '–' + volunteer.availableUntil) + '</p></div><strong>' + serviceTime(verified.reduce((sum,s)=>sum+(s.minutes ?? 0),0)) + ' verified</strong></section>' +
+    (viewer.role === 'staff' ? '<div class="card row no-print"><label>Volunteer profile<select id="profile-picker">' +
     state.volunteers.map(item => option(item.id, item.name, selected)).join('') + '</select></label>' +
-    button('Create profile', 'select-profile', { 'volunteer-id': 'new' }, true) + '</div>' + offered +
+    button('Create profile', 'select-profile', { 'volunteer-id': 'new' }, true) + '</div>' : '') + offered +
     more('Edit your profile', profileForm) + '<h2>Open opportunities</h2><div class="card-list no-print">' +
     (opportunities.map(item => item.html).join('') || '<p>No open shifts.</p>') + '</div><section class="card"><h2>Verified service hours</h2><p>' +
     esc(volunteer.name) + ' · <strong>' + serviceTime(verified.reduce((sum, s) => sum + (s.minutes ?? 0), 0)) + '</strong></p>' +
@@ -232,9 +235,10 @@ const guides = [
 ]
 const words = text => text.toLowerCase().match(/[a-z0-9]+/g) || []
 const stopWords = new Set(words('a an the how do does i my me our is it what can to for of on and in with where are you your please tell someone could would'))
+function availableGuides() { return viewer?.role === 'volunteer' ? guides.filter(guide => guide[3] === '#volunteers') : guides }
 function matches(query) {
   const tokens = [...new Set(words(query).filter(word => !stopWords.has(word)))]
-  return guides.map(guide => {
+  return availableGuides().map(guide => {
     const keywords = new Set(words(guide[4]))
     const title = new Set(words(guide[0]))
     const score = tokens.reduce((sum, word) => sum + (keywords.has(word) ? 3 : title.has(word) ? 1 : 0), 0)
@@ -242,7 +246,7 @@ function matches(query) {
   }).filter(item => item.score).sort((a,b) => b.score - a.score)
 }
 function faqItems(query) {
-  const found = query.trim() ? matches(query).map(item => item.guide) : guides
+  const found = query.trim() ? matches(query).map(item => item.guide) : availableGuides()
   return found.map(([question, answer, label, route]) => more(question, '<p>' + answer + '</p><a href="' + route + '">' + label + '</a>')).join('') || '<p>No matching questions. Try “waitlist” or “hours”.</p>'
 }
 function faqs() {
@@ -256,11 +260,18 @@ const pages = { '#organization': organization, '#opportunities': opportunities, 
 let activePage = '#schedule'
 function render() {
   if (!state) return
-  const candidate = location.hash
+  const personal = viewer.role === 'volunteer'
+  const allowed = route => !personal || ['#volunteers','#faqs','#help'].includes(route)
+  const candidate = allowed(location.hash) ? location.hash : '#volunteers'
+  if (personal && !allowed(activePage)) activePage = '#volunteers'
+  document.querySelector('.brand').href = personal ? '#volunteers' : '#schedule'
+  document.querySelector('[data-action=reset]').hidden = personal
+  document.querySelector('#account-name').textContent = viewer.name + (personal ? ' · Volunteer' : ' · Organization staff')
   if (Object.hasOwn(pages, candidate)) activePage = candidate
   document.querySelector('.org').textContent = state.organization || 'Volunteer workspace'
   screen.innerHTML = pages[activePage]()
   document.querySelectorAll('nav a').forEach(link => {
+    link.hidden = !allowed(link.hash)
     if (link.hash === activePage) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
   })
@@ -272,11 +283,16 @@ function message(value, error = false) {
 async function request(path, init) {
   const response = await fetch(path, init)
   const payload = await response.json()
+  if (response.status === 401) location.replace('/')
   if (!response.ok) throw Error(payload.error)
   return payload
 }
 async function refresh() {
   const payload = await request('/api/state')
+  viewer = payload.viewer
+  totals = payload.totals
+  if (viewer.role === 'volunteer') selected = viewer.volunteerId
+  if (viewer.role === 'volunteer') document.querySelector('#chat-log p').textContent = 'Ask about your profile, waitlists or signing up for a shift.'
   state = payload.state
   plans = payload.plans
 }
@@ -473,3 +489,5 @@ document.querySelector('#chat-form').onsubmit = event => {
   log.scrollTop = log.scrollHeight
   questionInput.focus()
 }
+
+document.querySelector('#logout').onclick = async () => { await request('/api/logout',{method:'POST'}); location.replace('/') }
