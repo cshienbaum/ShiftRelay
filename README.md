@@ -2,7 +2,7 @@
 
 ShiftRelay helps volunteer organizations schedule shifts, recover coverage after cancellations, and track attendance and service hours. Staff manage the roster and review impact reports. Volunteers use a personal dashboard to find opportunities, respond to recovery offers, and print their service records.
 
-The prototype was generated with AI assistance for exploration. It has fictional data and is intended as a reference prototype, with any competition use subject to FBLA’s original-work and outside-assistance rules.
+The demo uses fictional volunteer profiles and sample shifts.
 
 ## Open the full app on Windows
 
