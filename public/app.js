@@ -224,11 +224,12 @@ function reports() {
 }
 
 const guides = [
+  ['Where can I see my verified service hours?', 'Open Volunteer portal and scroll to Verified service hours. Select Print service record for a printable copy.', 'Volunteer portal', '#volunteers', 'hours service record verified print total'],
   ['How do I publish or edit a shift?', 'Open Manage opportunities. Enter the event, role, date, times and staffing target, then select Publish shift. To change a shift, expand it under Existing shifts and choose Save shift.', 'Manage opportunities', '#opportunities', 'publish create post add edit change opportunity opportunities event shift capacity'],
   ['How can I cover a cancellation?', 'Find the open role on Schedule. If Recover Coverage offers a plan, select Send recovery offers. Each volunteer accepts in the Volunteer portal. The roster updates after everyone accepts.', 'Schedule', '#schedule', 'recover recovery cover cancellation cancel replacement standby gap short staffed offer'],
   ['Can I try a schedule change first?', 'In Coverage preview, choose a shift and a scenario, then select Preview scenario. You can see the projected staffing and any suggested replacements before editing the schedule.', 'Coverage preview', '#preview', 'preview simulate what if forecast scenario'],
-  ['How do I sign up or join a waitlist?', 'Choose your profile in Volunteer portal and browse open opportunities. Register for an eligible shift or join its waitlist if it is full. Check the shift card for training, timing or availability conflicts.', 'Volunteer portal', '#volunteers', 'register signup sign up waitlist full eligible join overlap'],
-  ['Where do I edit a volunteer profile?', 'In Volunteer portal, choose a profile and expand Edit your profile. Update the name, email, training, interests, availability or willingness to switch roles, then save.', 'Volunteer portal', '#volunteers', 'profile volunteer email skills availability interests flexible training'],
+  ['How do I sign up or join a waitlist?', 'In Volunteer portal, browse Open opportunities under the profile you want to use. Register for an eligible shift or join its waitlist if it is full. Check the shift card for training, timing or availability conflicts.', 'Volunteer portal', '#volunteers', 'register signup sign up waitlist full eligible join overlap'],
+  ['Where do I edit a volunteer profile?', 'In Volunteer portal, expand Edit your profile. Update the name, email, training, interests, availability or willingness to switch roles, then save.', 'Volunteer portal', '#volunteers', 'profile volunteer email skills availability interests flexible training'],
   ['How do I record attendance and hours?', 'Open Attendance and find the completed shift. Select the attendance status and enter the verified minutes for someone who attended. The saved hours appear in Impact reports and on the volunteer’s service record.', 'Attendance', '#attendance', 'attendance attended minutes record hours service no show'],
   ['How do I export an impact report?', 'In Impact reports, filter by event, role or date and select Apply filters. Use Export CSV for the displayed rows or Print report for a printable copy.', 'Impact reports', '#reports', 'impact report reports export csv print data filter fill rate'],
   ['How do I change my organization’s name?', 'Open Organization setup, enter the name and select Save organization. The sidebar shows the saved name across the app.', 'Organization setup', '#organization', 'organization facility rename name branding setup']
@@ -251,7 +252,7 @@ function faqItems(query) {
 }
 function faqs() {
   return header('ShiftRelay guide', 'FAQs', 'Find an answer and jump directly to the screen you need.') +
-    '<label>Search FAQs<input id="faq-search" type="search" placeholder="Try attendance or scheduling"></label><div id="faq-results">' + faqItems('') + '</div>'
+    '<label>Search FAQs<input id="faq-search" type="search" placeholder="Try waitlist or hours"></label><div id="faq-results">' + faqItems('') + '</div>'
 }
 screen.addEventListener('input', event => {
   if (event.target.id === 'faq-search') document.querySelector('#faq-results').innerHTML = faqItems(event.target.value)
@@ -478,7 +479,9 @@ document.querySelector('#chat-form').onsubmit = event => {
   user.textContent = query
   const reply = document.createElement('p')
   const result = matches(query)[0]?.guide
-  reply.textContent = result ? result[1] : 'I can help with ShiftRelay workflows. Try asking about shifts, waitlists, attendance or reports.'
+  reply.textContent = result ? result[1] : viewer.role === 'volunteer'
+    ? 'Try asking about your profile, waitlists, or verified service hours.'
+    : 'Try asking about shifts, waitlists, attendance, or reports.'
   const link = document.createElement('a')
   link.href = result?.[3] || '#faqs'
   link.textContent = result?.[2] || 'Browse FAQs'
