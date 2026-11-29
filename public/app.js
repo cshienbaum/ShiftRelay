@@ -57,7 +57,7 @@ function shiftCard(item) {
     const attrs = { 'shift-id': item.id, 'volunteer-id': volunteer.id }
     const status = { 'no-show': 'No-show', attended: 'Attended', confirmed: 'Confirmed', waitlisted: 'Waitlisted' }[entry.status]
     return '<li><div class="row"><span>' + esc(volunteer.name) + ' <span class="pill">' + status + '</span></span>' +
-      (isOpen(item) && ['confirmed', 'waitlisted'].includes(entry.status) ? button('Cancel ' + volunteer.name.split(' ')[0], 'cancel', attrs, true) : '') + '</div>' +
+      (isOpen(item) && ['confirmed', 'waitlisted'].includes(entry.status) ? button('Cancel ' + volunteer.name, 'cancel', attrs, true) : '') + '</div>' +
       (item.date <= today() && entry.status !== 'waitlisted'
         ? '<form data-form="attendance" class="no-print"><input type="hidden" name="shiftId" value="' + esc(item.id) +
         '"><input type="hidden" name="volunteerId" value="' + esc(volunteer.id) +
@@ -145,8 +145,8 @@ function profiles() {
     button('Decline', 'decline', { 'offer-id': offer.id, 'volunteer-id': selected }, true) + '</section>' : ''
   const profileForm = '<form data-form="profile"><input type="hidden" name="volunteerId" value="' + esc(volunteer?.id) + '"><div class="fields">' +
     input('Full name', 'name', 'text', volunteer?.name) + input('Email', 'email', 'email', volunteer?.email) +
-    input('Training (comma separated)', 'skills', 'text', volunteer?.skills.join(', '), false) +
-    input('Interests (comma separated)', 'interests', 'text', volunteer?.interests.join(', '), false) +
+    input('Training (separate with commas)', 'skills', 'text', volunteer?.skills.join(', '), false) +
+    input('Interests (separate with commas)', 'interests', 'text', volunteer?.interests.join(', '), false) +
     input('Available from', 'availableFrom', 'time', volunteer?.availableFrom ?? '08:00') + input('Available until', 'availableUntil', 'time', volunteer?.availableUntil ?? '17:00') +
     '</div><p><label class="check"><input name="flexible" type="checkbox"' + (volunteer?.flexible ? ' checked' : '') + '> Open to switching roles when a shift needs help</label></p>' +
     '<button>Save profile</button></form>'
@@ -165,13 +165,13 @@ function profiles() {
     const attrs = { 'shift-id': item.id, 'volunteer-id': selected }
     return { match, html: '<article class="card"><h3>' + esc(item.event) + '</h3><p>' + esc(item.role) + ' · ' + shiftTime(item) +
       '</p><p class="muted">' + esc(status) + '</p>' + (signup
-        ? '<span class="pill">' + esc(signup.status) + '</span> ' +
+        ? '<span class="pill">' + esc(signup.status[0].toUpperCase() + signup.status.slice(1)) + '</span> ' +
           (['confirmed', 'waitlisted'].includes(signup.status) ? button('Cancel registration', 'cancel', attrs, true) : '')
         : trained && available && !overlap
           ? button(waiting ? 'Join waitlist' : 'Sign up', 'signup', attrs) : '') + '</article>' }
   }).sort((a, b) => Number(b.match) - Number(a.match))
   const verified = signups.filter(s => s.status === 'attended')
-  return header('Volunteer portal', 'Welcome, ' + esc(volunteer.name.split(' ')[0]), 'Find a shift, manage your schedule, and see your verified service hours.') +
+  return header('Volunteer portal', 'Welcome, ' + esc(volunteer.name), 'Find a shift, manage your schedule, and see your verified service hours.') +
     '<section class="profile-banner"><b class="avatar">' + esc(volunteer.name.split(/\s+/).map(part => part[0]).slice(0,2).join('')) + '</b><div><h2>' + esc(volunteer.name) + '</h2><p>' + esc(volunteer.interests.join(', ') || 'Volunteer') + ' · Available ' + esc(volunteer.availableFrom + '–' + volunteer.availableUntil) + '</p></div><strong>' + serviceTime(verified.reduce((sum,s)=>sum+(s.minutes ?? 0),0)) + ' verified</strong></section>' +
     (viewer.role === 'staff' ? '<div class="card row no-print"><label>Volunteer profile<select id="profile-picker">' +
     state.volunteers.map(item => option(item.id, item.name, selected)).join('') + '</select></label>' +
@@ -266,7 +266,7 @@ function render() {
   if (personal && !allowed(activePage)) activePage = '#volunteers'
   document.querySelector('.brand').href = personal ? '#volunteers' : '#schedule'
   document.querySelector('[data-action=reset]').hidden = personal
-  document.querySelector('#account-name').textContent = viewer.name + (personal ? ' · Volunteer' : ' · Organization staff')
+  document.querySelector('#account-name').textContent = viewer.name
   if (Object.hasOwn(pages, candidate)) activePage = candidate
   document.querySelector('.org').textContent = state.organization || 'Volunteer workspace'
   screen.innerHTML = pages[activePage]()
