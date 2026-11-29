@@ -13,6 +13,28 @@ db.exec('CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK (id 
 db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, ?)').run(JSON.stringify(seed()))
 const read = db.prepare('SELECT state FROM workspace WHERE id = 1')
 const write = db.prepare('UPDATE workspace SET state = ? WHERE id = 1')
+// Upgrade only original sample values. Keep custom names, emails and assignments.
+db.exec('BEGIN IMMEDIATE')
+try {
+  const stored = JSON.parse(String(read.get()!.state)) as State
+  const defaults = seed().volunteers
+  const previousNames: Record<string,string> = {"morgan":"Morgan Lee","maya":"Maya Chen","eli":"Eli Brooks","nora":"Nora Rivera","jordan":"Jordan Bell","sam":"Sam Patel"}
+  let changed = false
+  for (const sample of defaults) {
+    const person = stored.volunteers.find(item => item.id === sample.id)
+    if (!person) continue
+    if (person.name === previousNames[sample.id]) { person.name = sample.name; changed = true }
+    if (person.email === sample.id + '@example.test' && !stored.volunteers.some(other => other.email === sample.email)) {
+      person.email = sample.email
+      changed = true
+    }
+  }
+  if (changed) { stored.revision++; write.run(JSON.stringify(stored)) }
+  db.exec('COMMIT')
+} catch (error) {
+  db.exec('ROLLBACK')
+  throw error
+}
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/login.js', ['login.js','text/javascript']],
