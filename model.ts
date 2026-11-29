@@ -36,16 +36,16 @@ export function localDay(offset = 0) {
 
 export function seed(revision = 0): State {
   const people = [
-    ['morgan', 'Morgan Lee', ['Intake'], ['Intake'], false],
-    ['maya', 'Maya Chen', ['Intake'], ['Packing'], true],
-    ['eli', 'Eli Brooks', [], ['Packing'], false],
-    ['nora', 'Nora Rivera', [], ['Packing'], false],
-    ['jordan', 'Jordan Bell', [], ['Packing'], false],
-    ['sam', 'Sam Patel', ['Sorting'], ['Sorting'], false],
+    ['morgan', 'Volunteer 2', ['Intake'], ['Intake'], false],
+    ['maya', 'Volunteer', ['Intake'], ['Packing'], true],
+    ['eli', 'Volunteer 3', [], ['Packing'], false],
+    ['nora', 'Volunteer 4', [], ['Packing'], false],
+    ['jordan', 'Volunteer 5', [], ['Packing'], false],
+    ['sam', 'Volunteer 6', ['Sorting'], ['Sorting'], false],
   ] as const
   const volunteers = people.map(([id, name, skills, interests, flexible]) => ({
     id, name, skills: [...skills], interests: [...interests], flexible,
-    email: id + '@example.test', availableFrom: '08:00', availableUntil: '17:00',
+    email: name.toLowerCase().replaceAll(' ', '') + '@example.test', availableFrom: '08:00', availableUntil: '17:00',
   }))
   const daysUntilSaturday = (6 - new Date().getDay() + 7) % 7 || 7
   const distribution = { event: 'Saturday Service Day', date: localDay(daysUntilSaturday), start: '09:00', end: '11:00' }
