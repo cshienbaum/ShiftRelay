@@ -1,5 +1,5 @@
 const form = document.querySelector('#login')
-const demos = {staff:['avery@example.test','RelayStaff24!'], volunteer:['maya@example.test','RelayMaya24!']}
+const demos = {staff:['staff@example.test','RelayStaff24!'], volunteer:['volunteer@example.test','RelayVolunteer24!']}
 document.querySelectorAll('[data-account]').forEach(button => {
   button.onclick = () => {
     const [email,password] = demos[button.dataset.account]
