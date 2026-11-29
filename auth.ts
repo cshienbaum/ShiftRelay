@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto'
 import type { State } from './model.ts'
 
 export const accounts = [
-  { email: 'avery@example.test', password: 'RelayStaff24!', role: 'staff', name: 'Avery Brooks', volunteerId: '' },
-  { email: 'maya@example.test', password: 'RelayMaya24!', role: 'volunteer', name: 'Maya Chen', volunteerId: 'maya' }
+  { email: 'staff@example.test', password: 'RelayStaff24!', role: 'staff', name: 'Staff', volunteerId: '' },
+  { email: 'volunteer@example.test', password: 'RelayVolunteer24!', role: 'volunteer', name: 'Volunteer', volunteerId: 'maya' }
 ] as const
 type Account = typeof accounts[number]
 const sessions = new Map<string, { account: Account; until: number }>()
